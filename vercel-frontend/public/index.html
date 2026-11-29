@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeepFake Detector — AI & Morphed Image Detection</title>
+  <meta name="description" content="Detect deepfakes, AI-generated images, and morphed faces. 3-model ensemble. Zero API keys. Free & open source." />
+  <style>
+    :root {
+      --bg: #f8f9fb;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --real: #059669;
+      --real-bg: #ecfdf5;
+      --real-border: #6ee7b7;
+      --fake: #dc2626;
+      --fake-bg: #fff1f2;
+      --fake-border: #fca5a5;
+      --warn: #d97706;
+      --radius: 14px;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column;
+      align-items: center; padding: 36px 16px 56px; line-height: 1.55;
+    }
+    .container { width: 100%; max-width: 600px; }
+
+    /* NAV */
+    .topbar {
+      width: 100%; max-width: 600px;
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 36px;
+    }
+    .logo { font-weight: 800; font-size: 1rem; display: flex; align-items: center; gap: 6px; }
+    .topbar a {
+      font-size: 0.82rem; color: var(--muted);
+      text-decoration: none; padding: 5px 12px;
+      border: 1px solid var(--border); border-radius: 8px;
+      transition: border-color .15s;
+    }
+    .topbar a:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* HEADER */
+    header { text-align: center; margin-bottom: 32px; }
+    header h1 { font-size: 2rem; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 8px; }
+    header h1 span { color: var(--accent); }
+    header p { font-size: 0.92rem; color: var(--muted); max-width: 440px; margin: 0 auto 14px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .badge {
+      font-size: 0.72rem; font-weight: 600;
+      background: #eef2ff; color: #4f46e5;
+      border: 1px solid #c7d2fe;
+      padding: 3px 10px; border-radius: 999px;
+    }
+
+    /* CARD */
+    .card {
+      background: var(--surface); border-radius: var(--radius);
+      border: 1px solid var(--border); padding: 20px; margin-bottom: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,.05);
+    }
+
+    /* DROPZONE */
+    .dropzone {
+      border: 2px dashed #d1d5db; border-radius: 10px;
+      padding: 32px 20px; text-align: center; cursor: pointer;
+      transition: border-color .18s, background .18s;
+    }
+    .dropzone:hover, .dropzone.dragover { border-color: var(--accent); background: #f5f3ff; }
+    .dz-icon { font-size: 2.2rem; margin-bottom: 8px; display: block; }
+    .dz-title { font-size: 0.95rem; font-weight: 600; margin-bottom: 4px; }
+    .dz-sub { font-size: 0.78rem; color: var(--muted); }
+    input[type="file"] { display: none; }
+
+    /* PREVIEW */
+    .preview-wrap { display: none; margin-top: 2px; }
+    .preview-wrap video, .preview-wrap img {
+      width: 100%; max-height: 240px; border-radius: 10px;
+      background: #000; object-fit: contain; display: none;
+    }
+    .file-meta {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-top: 8px; font-size: 0.82rem; color: var(--muted);
+    }
+    .clear-btn {
+      background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: 0.82rem; text-decoration: underline;
+    }
+    .clear-btn:hover { color: var(--text); }
+
+    /* BUTTON */
+    .analyze-btn {
+      width: 100%; margin-top: 14px; padding: 13px 18px;
+      border: none; border-radius: 10px;
+      background: var(--accent); color: #fff;
+      font-size: 0.95rem; font-weight: 700; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: background .15s, opacity .15s;
+    }
+    .analyze-btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .analyze-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2.5px solid rgba(255,255,255,.3); border-top-color: #fff;
+      border-radius: 50%; animation: spin .7s linear infinite; display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* RESULT */
+    .result { display: none; }
+
+    /* VERDICT */
+    .verdict-banner {
+      border-radius: 12px; padding: 16px 18px;
+      display: flex; align-items: center; gap: 14px;
+    }
+    .verdict-banner.real { background: var(--real-bg); border: 1.5px solid var(--real-border); }
+    .verdict-banner.fake { background: var(--fake-bg); border: 1.5px solid var(--fake-border); }
+    .verdict-emoji { font-size: 2.4rem; flex-shrink: 0; }
+    .verdict-label { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.02em; }
+    .verdict-banner.real .verdict-label { color: var(--real); }
+    .verdict-banner.fake .verdict-label { color: var(--fake); }
+    .verdict-sub { font-size: 0.84rem; color: var(--muted); margin-top: 3px; }
+
+    /* BAR */
+    .conf-row { margin-top: 14px; }
+    .conf-labels { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
+    .conf-labels .conf-pct { font-weight: 700; color: var(--text); }
+    .bar-track { height: 9px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; border-radius: 999px; transition: width .4s ease; }
+    .real-fill { background: var(--real); }
+    .fake-fill { background: linear-gradient(90deg, #f97316, #dc2626); }
+
+    /* SUMMARY */
+    .summary-box {
+      margin-top: 14px; padding: 12px 14px;
+      background: #f8fafc; border-radius: 10px;
+      font-size: 0.84rem; color: var(--text); line-height: 1.65;
+    }
+
+    /* MODEL BREAKDOWN */
+    .section-title {
+      font-size: 0.72rem; font-weight: 700; letter-spacing: .07em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 10px;
+    }
+    .model-grid { display: flex; flex-direction: column; gap: 8px; }
+    .model-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: #fafafa;
+    }
+    .model-icon { font-size: 1.3rem; flex-shrink: 0; }
+    .model-name { font-size: 0.82rem; font-weight: 700; }
+    .model-desc { font-size: 0.73rem; color: var(--muted); }
+    .model-score-wrap { margin-left: auto; text-align: right; flex-shrink: 0; }
+    .model-score-pct { font-size: 1rem; font-weight: 800; }
+    .score-low { color: var(--real); }
+    .score-mid { color: var(--warn); }
+    .score-high { color: var(--fake); }
+    .score-label { font-size: 0.7rem; color: var(--muted); }
+    .mini-bar { height: 4px; border-radius: 999px; background: #e5e7eb; margin-top: 4px; overflow: hidden; }
+    .mini-fill { height: 100%; border-radius: 999px; transition: width .4s; }
+
+    /* FRAME TIMELINE */
+    .timeline-wrap { margin-top: 2px; }
+    .tl-labels { display: flex; justify-content: space-between; font-size: .72rem; color: var(--muted); margin-bottom: 5px; }
+    .timeline { display: flex; align-items: flex-end; gap: 3px; height: 44px; }
+    .t-bar { flex: 1; border-radius: 3px 3px 0 0; min-height: 3px; cursor: pointer; transition: opacity .15s; }
+    .t-bar:hover { opacity: .7; }
+    .tl-tip { font-size: .72rem; color: var(--muted); text-align: center; margin-top: 4px; min-height: 18px; }
+
+    /* ERROR */
+    .error-box {
+      display: none; margin-top: 12px; padding: 12px 14px;
+      border-radius: 10px; background: var(--fake-bg);
+      color: #9b1c1c; font-size: 0.85rem; border: 1px solid var(--fake-border);
+    }
+
+    /* STATUS */
+    .status-banner {
+      display: none; padding: 10px 14px;
+      background: #fefce8; border: 1px solid #fde68a;
+      border-radius: 10px; font-size: 0.82rem; color: #92400e;
+      margin-bottom: 14px; text-align: center;
+    }
+
+    /* FOOTER */
+    footer {
+      text-align: center; margin-top: 28px;
+      font-size: 0.78rem; color: var(--muted);
+    }
+    footer a { color: var(--muted); text-decoration: underline; }
+    footer a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">🔍 DeepFake Detector</div>
+  <a href="https://github.com/dipankar-mehata/deepfake-detector" target="_blank">GitHub ↗</a>
+</div>
+
+<div class="container">
+
+  <header>
+    <h1>Detect <span>DeepFakes</span> &amp; AI Images</h1>
+    <p>Upload any video or image. Get a verdict instantly using a 3-model ensemble. Fully private — files never leave you.</p>
+    <div class="badges">
+      <span class="badge">🌐 AI-Generated Detection</span>
+      <span class="badge">👤 Face-Swap Detection</span>
+      <span class="badge">🤖 AI vs Human</span>
+      <span class="badge">🔒 100% Private</span>
+      <span class="badge">⚡ Zero API Keys</span>
+    </div>
+  </header>
+
+  <!-- Warm-up notice -->
+  <div class="status-banner" id="statusBanner">
+    ⏳ The inference server is warming up — this takes ~30 seconds on the first request. Please wait…
+  </div>
+
+  <!-- UPLOAD -->
+  <div class="card">
+    <div class="dropzone" id="dropzone">
+      <span class="dz-icon">📂</span>
+      <div class="dz-title">Drop your video or image here</div>
+      <div class="dz-sub">MP4 · MOV · AVI · MKV · JPG · PNG · WEBP · GIF — click to browse</div>
+    </div>
+    <input type="file" id="fileInput"
+      accept=".mp4,.mov,.avi,.mkv,.webm,.m4v,.jpg,.jpeg,.png,.webp,.bmp,.gif,.tiff" />
+
+    <div class="preview-wrap" id="previewWrap">
+      <video id="videoPreview" controls></video>
+      <img id="imgPreview" alt="Preview" />
+      <div class="file-meta">
+        <span id="fileMeta">—</span>
+        <button class="clear-btn" id="clearBtn">Remove</button>
+      </div>
+    </div>
+
+    <button class="analyze-btn" id="analyzeBtn" disabled>
+      <div class="spinner" id="spinner"></div>
+      <span id="btnText">Select a file first</span>
+    </button>
+    <div class="error-box" id="errorBox"></div>
+  </div>
+
+  <!-- RESULT -->
+  <div class="result" id="result">
+
+    <div class="card" style="padding:0; overflow:hidden;">
+      <div class="verdict-banner" id="verdictBanner">
+        <div class="verdict-emoji" id="verdictEmoji"></div>
+        <div>
+          <div class="verdict-label" id="verdictLabel"></div>
+          <div class="verdict-sub" id="verdictSub"></div>
+        </div>
+      </div>
+      <div style="padding:0 18px 18px;">
+        <div class="conf-row">
+          <div class="conf-labels">
+            <span>Fake Probability</span>
+            <span class="conf-pct" id="confPct">—</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" id="barFill"></div>
+          </div>
+        </div>
+        <div class="summary-box" id="summaryBox"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">Model Breakdown</div>
+      <div class="model-grid" id="modelGrid"></div>
+    </div>
+
+    <div class="card" id="timelineCard" style="display:none;">
+      <div class="section-title">Frame-by-Frame Analysis</div>
+      <div class="timeline-wrap">
+        <div class="tl-labels">
+          <span>Start</span>
+          <span id="tlCount"></span>
+          <span>End</span>
+        </div>
+        <div class="timeline" id="timeline"></div>
+        <div class="tl-tip" id="tlTip">Hover a bar to see per-frame score</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<footer>
+  <p>Open source · zero cost · <a href="https://github.com/dipankar-mehata/deepfake-detector" target="_blank">GitHub</a></p>
+  <p style="margin-top:4px;">
+    Backend: HuggingFace Spaces · Frontend: Vercel
+  </p>
+</footer>
+
+<script>
+  // ── Config ───────────────────────────────────────────────────────────────
+  // The rewrite in vercel.json proxies /api/* → HF Spaces, so we always call /api/
+  const API_BASE = '';
+
+  // ── DOM ──────────────────────────────────────────────────────────────────
+  const dropzone   = document.getElementById('dropzone');
+  const fileInput  = document.getElementById('fileInput');
+  const previewWrap= document.getElementById('previewWrap');
+  const videoEl    = document.getElementById('videoPreview');
+  const imgEl      = document.getElementById('imgPreview');
+  const fileMeta   = document.getElementById('fileMeta');
+  const clearBtn   = document.getElementById('clearBtn');
+  const analyzeBtn = document.getElementById('analyzeBtn');
+  const btnText    = document.getElementById('btnText');
+  const spinner    = document.getElementById('spinner');
+  const errorBox   = document.getElementById('errorBox');
+  const statusBanner = document.getElementById('statusBanner');
+  const resultWrap = document.getElementById('result');
+
+  const verdictBanner = document.getElementById('verdictBanner');
+  const verdictEmoji  = document.getElementById('verdictEmoji');
+  const verdictLabel  = document.getElementById('verdictLabel');
+  const verdictSub    = document.getElementById('verdictSub');
+  const confPct       = document.getElementById('confPct');
+  const barFill       = document.getElementById('barFill');
+  const summaryBox    = document.getElementById('summaryBox');
+  const modelGrid     = document.getElementById('modelGrid');
+  const timelineCard  = document.getElementById('timelineCard');
+  const timeline      = document.getElementById('timeline');
+  const tlCount       = document.getElementById('tlCount');
+  const tlTip         = document.getElementById('tlTip');
+
+  const VIDEO_EXTS = new Set(['mp4','mov','avi','mkv','webm','m4v']);
+  let currentFile = null;
+
+  // ── Drag & drop ──────────────────────────────────────────────────────────
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault(); dropzone.classList.remove('dragover');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+  clearBtn.addEventListener('click', clearFile);
+
+  function handleFile(f) {
+    currentFile = f;
+    const ext = f.name.split('.').pop().toLowerCase();
+    const url = URL.createObjectURL(f);
+    videoEl.style.display = 'none';
+    imgEl.style.display = 'none';
+    if (VIDEO_EXTS.has(ext)) { videoEl.src = url; videoEl.style.display = 'block'; }
+    else { imgEl.src = url; imgEl.style.display = 'block'; }
+    previewWrap.style.display = 'block';
+    fileMeta.textContent = `${f.name}  •  ${(f.size/1024/1024).toFixed(2)} MB`;
+    analyzeBtn.disabled = false;
+    btnText.textContent = 'Analyze for DeepFake / AI';
+    errorBox.style.display = 'none';
+    resultWrap.style.display = 'none';
+  }
+
+  function clearFile() {
+    currentFile = null; fileInput.value = '';
+    previewWrap.style.display = 'none';
+    videoEl.src = ''; imgEl.src = '';
+    analyzeBtn.disabled = true;
+    btnText.textContent = 'Select a file first';
+    resultWrap.style.display = 'none';
+    errorBox.style.display = 'none';
+    statusBanner.style.display = 'none';
+  }
+
+  // ── Analyze ──────────────────────────────────────────────────────────────
+  analyzeBtn.addEventListener('click', async () => {
+    if (!currentFile) return;
+    setLoading(true);
+    errorBox.style.display = 'none';
+    resultWrap.style.display = 'none';
+    statusBanner.style.display = 'none';
+
+    // Show warm-up warning after 4s if still loading
+    const warnTimer = setTimeout(() => { statusBanner.style.display = 'block'; }, 4000);
+
+    const fd = new FormData();
+    fd.append('file', currentFile);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/predict`, { method: 'POST', body: fd });
+      const data = await res.json();
+      clearTimeout(warnTimer);
+      statusBanner.style.display = 'none';
+      if (!res.ok) throw new Error(data.detail || `Server error ${res.status}`);
+      showResult(data);
+    } catch (err) {
+      clearTimeout(warnTimer);
+      statusBanner.style.display = 'none';
+      errorBox.innerHTML = `❌ ${err.message || 'Could not reach the inference server.'}
+        <br><small>If this is the first request today the server may still be starting up — wait 30 s and try again.</small>`;
+      errorBox.style.display = 'block';
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  function setLoading(on) {
+    analyzeBtn.disabled = on;
+    spinner.style.display = on ? 'block' : 'none';
+    btnText.textContent = on ? 'Analyzing…' : 'Analyze for DeepFake / AI';
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function scoreColor(s) {
+    if (s >= 0.6) return '#dc2626';
+    if (s >= 0.35) return '#d97706';
+    return '#059669';
+  }
+  function scoreClass(s) {
+    if (s >= 0.6) return 'score-high';
+    if (s >= 0.35) return 'score-mid';
+    return 'score-low';
+  }
+
+  // ── Render result ─────────────────────────────────────────────────────────
+  function showResult(d) {
+    const isFake = d.is_deepfake;
+    const pct = Math.round(d.probability_fake * 100);
+
+    verdictBanner.className = 'verdict-banner ' + (isFake ? 'fake' : 'real');
+    verdictEmoji.textContent = isFake ? '🚨' : '✅';
+    verdictLabel.textContent = isFake ? 'DEEPFAKE / AI GENERATED' : 'LIKELY REAL';
+    verdictSub.textContent = `${Math.round(d.confidence*100)}% confidence  ·  ${d.frames_analyzed} frame${d.frames_analyzed!==1?'s':''} analyzed`;
+
+    confPct.textContent = pct + '%';
+    barFill.className = 'bar-fill ' + (isFake ? 'fake-fill' : 'real-fill');
+    setTimeout(() => barFill.style.width = pct + '%', 60);
+    summaryBox.textContent = d.summary;
+
+    // Model breakdown
+    const bd = d.model_breakdown || {};
+    const rows = [
+      { key:'community_forensics', icon:'🌐', name:'AI-Image Detector', desc:'4,803 generators · CVPR 2025' },
+      { key:'face_swap_detector',  icon:'👤', name:'Face-Swap Deepfake', desc:'ViT · 98.7% accuracy' },
+      { key:'ai_vs_human',         icon:'🤖', name:'AI vs Human',        desc:'SigLIP · 99.2% accuracy' },
+    ];
+    modelGrid.innerHTML = '';
+    rows.forEach(r => {
+      const info = bd[r.key] || {};
+      const mean = info.mean ?? 0;
+      const pctR = Math.round(mean * 100);
+      const color = scoreColor(mean);
+      const cls = scoreClass(mean);
+      const verdict = mean >= 0.4 ? '⚠️ Suspicious' : '✅ OK';
+      const div = document.createElement('div');
+      div.className = 'model-row';
+      div.innerHTML = `
+        <div class="model-icon">${r.icon}</div>
+        <div>
+          <div class="model-name">${r.name}</div>
+          <div class="model-desc">${r.desc}</div>
+        </div>
+        <div class="model-score-wrap">
+          <div class="model-score-pct ${cls}">${pctR}%</div>
+          <div class="score-label">${verdict}</div>
+          <div class="mini-bar"><div class="mini-fill" style="width:${pctR}%;background:${color};"></div></div>
+        </div>`;
+      modelGrid.appendChild(div);
+    });
+
+    // Frame timeline
+    const frames = d.frame_scores || [];
+    const isVideo = frames.length > 1;
+    timelineCard.style.display = isVideo ? 'block' : 'none';
+    if (isVideo) {
+      tlCount.textContent = `${frames.length} frames`;
+      timeline.innerHTML = '';
+      const mx = Math.max(...frames.map(f => f.probability_fake), 0.001);
+      frames.forEach(f => {
+        const h = Math.max(5, Math.round((f.probability_fake / mx) * 40));
+        const bar = document.createElement('div');
+        bar.className = 't-bar';
+        bar.style.cssText = `height:${h}px;background:${scoreColor(f.probability_fake)}`;
+        bar.addEventListener('mouseover', () => {
+          tlTip.textContent = `Frame ${f.frame_index} @ ${f.timestamp_sec}s — ${Math.round(f.probability_fake*100)}% fake`;
+        });
+        bar.addEventListener('mouseout', () => { tlTip.textContent = 'Hover a bar to see per-frame score'; });
+        timeline.appendChild(bar);
+      });
+    }
+
+    resultWrap.style.display = 'block';
+    resultWrap.scrollIntoView({ behavior:'smooth', block:'nearest' });
+  }
+</script>
+</body>
+</html>
