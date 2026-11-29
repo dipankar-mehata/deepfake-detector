@@ -1,0 +1,51 @@
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.spec
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Model checkpoints & large binary files (auto-downloaded from HuggingFace on first run)
+checkpoints/
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+*.bin
+*.safetensors
+
+# Data
+data/train/
+data/val/
+data/test/
+data/raw/
+
+# Environment
+.env
+.env.local
+*.log
+
+# Temp uploads
+uploads/
+tmp/

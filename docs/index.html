@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DeepFake Detector</title>
+  <meta name="description" content="Open-source deepfake detection using CLIP ViT-L/14 and OpenCV YuNet. No API keys. No signup. 100% free." />
+  <meta property="og:title" content="DeepFake Detector" />
+  <meta property="og:description" content="Detect deepfakes in videos and images — open source, zero cost, no API keys required." />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #111118;
+      --border: #1e1e2e;
+      --accent: #6366f1;
+      --accent2: #8b5cf6;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --green: #22c55e;
+      --red: #ef4444;
+      --radius: 12px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    /* NAV */
+    nav {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 2rem;
+      background: rgba(10,10,15,0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+    .logo span { color: var(--accent); }
+    .nav-links { display: flex; gap: 1.5rem; list-style: none; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.9rem; transition: color .2s; }
+    .nav-links a:hover { color: var(--text); }
+    .btn-nav {
+      background: var(--accent); color: #fff;
+      padding: 0.45rem 1.1rem; border-radius: 8px;
+      text-decoration: none; font-size: 0.85rem; font-weight: 600;
+      transition: opacity .2s;
+    }
+    .btn-nav:hover { opacity: .85; }
+
+    /* HERO */
+    .hero {
+      max-width: 860px; margin: 0 auto;
+      padding: 6rem 2rem 4rem;
+      text-align: center;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: .4rem;
+      background: rgba(99,102,241,.12); border: 1px solid rgba(99,102,241,.3);
+      color: #818cf8; padding: .3rem .8rem; border-radius: 999px;
+      font-size: .78rem; font-weight: 600; margin-bottom: 1.5rem;
+      letter-spacing: .04em; text-transform: uppercase;
+    }
+    .hero h1 {
+      font-size: clamp(2.2rem, 5vw, 3.8rem);
+      font-weight: 800; letter-spacing: -0.04em; line-height: 1.1;
+      margin-bottom: 1.2rem;
+    }
+    .hero h1 .gradient {
+      background: linear-gradient(135deg, #6366f1, #a78bfa, #ec4899);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero p {
+      font-size: 1.15rem; color: var(--muted); max-width: 580px; margin: 0 auto 2.5rem;
+    }
+    .hero-actions { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: .5rem;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      color: #fff; padding: .75rem 1.6rem; border-radius: 10px;
+      text-decoration: none; font-weight: 600; font-size: .95rem;
+      transition: transform .2s, box-shadow .2s;
+      box-shadow: 0 4px 20px rgba(99,102,241,.3);
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 30px rgba(99,102,241,.4); }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: .5rem;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text); padding: .75rem 1.6rem; border-radius: 10px;
+      text-decoration: none; font-weight: 600; font-size: .95rem;
+      transition: border-color .2s;
+    }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    /* DEMO SCREENSHOT */
+    .demo-wrap {
+      max-width: 900px; margin: 0 auto 4rem;
+      padding: 0 2rem;
+    }
+    .demo-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    }
+    .demo-bar {
+      display: flex; align-items: center; gap: .5rem;
+      padding: .75rem 1rem;
+      background: #0d0d14; border-bottom: 1px solid var(--border);
+    }
+    .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .dot.r { background: #ef4444; }
+    .dot.y { background: #f59e0b; }
+    .dot.g { background: #22c55e; }
+    .demo-url {
+      flex: 1; background: var(--border); border-radius: 6px;
+      padding: .3rem .8rem; font-size: .8rem; color: var(--muted);
+      text-align: center;
+    }
+    .demo-body {
+      padding: 2rem;
+      display: flex; flex-direction: column; align-items: center; gap: 1.5rem;
+    }
+    .demo-drop {
+      width: 100%; max-width: 480px;
+      border: 2px dashed var(--border); border-radius: var(--radius);
+      padding: 2.5rem 2rem; text-align: center;
+      color: var(--muted); font-size: .9rem;
+    }
+    .demo-drop .icon { font-size: 2.5rem; margin-bottom: .5rem; display: block; }
+    .demo-verdict {
+      display: flex; align-items: center; gap: 1rem;
+      background: rgba(239,68,68,.08); border: 1px solid rgba(239,68,68,.3);
+      border-radius: var(--radius); padding: 1rem 1.5rem;
+      width: 100%; max-width: 480px;
+    }
+    .verdict-icon { font-size: 2rem; }
+    .verdict-label { font-weight: 700; font-size: 1.1rem; color: var(--red); }
+    .verdict-conf { font-size: .85rem; color: var(--muted); }
+
+    /* STATS */
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1px; background: var(--border);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      max-width: 760px; margin: 0 auto 5rem; overflow: hidden;
+    }
+    .stat {
+      background: var(--surface); padding: 1.5rem;
+      text-align: center;
+    }
+    .stat-num {
+      font-size: 2.2rem; font-weight: 800; letter-spacing: -0.04em;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .stat-label { color: var(--muted); font-size: .82rem; margin-top: .2rem; }
+
+    /* FEATURES */
+    section { max-width: 980px; margin: 0 auto; padding: 2rem 2rem 5rem; }
+    .section-label {
+      text-align: center; color: var(--accent); font-size: .78rem;
+      font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+      margin-bottom: .75rem;
+    }
+    .section-title {
+      text-align: center; font-size: clamp(1.6rem, 3vw, 2.2rem);
+      font-weight: 800; letter-spacing: -0.03em; margin-bottom: .75rem;
+    }
+    .section-sub {
+      text-align: center; color: var(--muted); max-width: 500px;
+      margin: 0 auto 3rem; font-size: .95rem;
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.5rem;
+      transition: border-color .2s;
+    }
+    .card:hover { border-color: rgba(99,102,241,.4); }
+    .card-icon { font-size: 1.8rem; margin-bottom: .75rem; }
+    .card h3 { font-size: 1rem; font-weight: 700; margin-bottom: .4rem; }
+    .card p { font-size: .88rem; color: var(--muted); line-height: 1.6; }
+
+    /* HOW IT WORKS */
+    .pipeline {
+      display: flex; align-items: flex-start; gap: 1.5rem;
+      flex-wrap: wrap; justify-content: center;
+    }
+    .pipeline-step {
+      display: flex; flex-direction: column; align-items: center;
+      text-align: center; max-width: 130px;
+    }
+    .pipeline-bubble {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.3rem; margin-bottom: .6rem;
+    }
+    .pipeline-label { font-size: .78rem; font-weight: 600; }
+    .pipeline-sub { font-size: .72rem; color: var(--muted); }
+    .pipeline-arrow { color: var(--border); font-size: 1.5rem; padding-top: 1rem; }
+
+    /* QUICKSTART */
+    .code-block {
+      background: #0d0d14; border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden;
+    }
+    .code-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: .6rem 1rem; border-bottom: 1px solid var(--border);
+      font-size: .78rem; color: var(--muted);
+    }
+    pre {
+      padding: 1.2rem 1.5rem; font-size: .85rem;
+      font-family: 'Fira Code', 'JetBrains Mono', 'Courier New', monospace;
+      overflow-x: auto; color: #c9d1d9; line-height: 1.7;
+    }
+    .cmd { color: #79c0ff; }
+    .comment { color: #8b949e; }
+    .string { color: #a5d6ff; }
+    .success { color: var(--green); }
+
+    /* PERFORMANCE TABLE */
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; padding: .6rem 1rem; font-size: .78rem;
+         color: var(--muted); border-bottom: 1px solid var(--border);
+         font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+    td { padding: .7rem 1rem; font-size: .9rem; border-bottom: 1px solid var(--border); }
+    tr:last-child td { border-bottom: none; }
+    .auroc { font-weight: 700; color: var(--green); }
+
+    /* FOOTER */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.5rem 2rem; text-align: center;
+      color: var(--muted); font-size: .85rem;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+
+    @media (max-width: 600px) {
+      nav { padding: .8rem 1rem; }
+      .nav-links { display: none; }
+      .hero { padding: 4rem 1.5rem 3rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="logo">Deep<span>Fake</span> Detector</div>
+  <ul class="nav-links">
+    <li><a href="#features">Features</a></li>
+    <li><a href="#how-it-works">How it Works</a></li>
+    <li><a href="#quickstart">Quick Start</a></li>
+    <li><a href="#performance">Performance</a></li>
+  </ul>
+  <a class="btn-nav" href="https://github.com/dipankarmehata/deepfake-detector" target="_blank">GitHub ↗</a>
+</nav>
+
+<!-- HERO -->
+<div class="hero">
+  <div class="badge">🛡️ Open Source · Zero Cost · No API Keys</div>
+  <h1>Detect <span class="gradient">DeepFakes</span><br/>in Seconds</h1>
+  <p>Upload any video or image. Get a verdict instantly. Powered by CLIP ViT-L/14 — no signup, no cloud, no cost.</p>
+  <div class="hero-actions">
+    <a class="btn-primary" href="https://github.com/dipankarmehata/deepfake-detector#-quick-start" target="_blank">
+      🚀 Run Locally
+    </a>
+    <a class="btn-secondary" href="https://github.com/dipankarmehata/deepfake-detector" target="_blank">
+      ⭐ View on GitHub
+    </a>
+  </div>
+</div>
+
+<!-- DEMO FRAME -->
+<div class="demo-wrap">
+  <div class="demo-frame">
+    <div class="demo-bar">
+      <div class="dot r"></div><div class="dot y"></div><div class="dot g"></div>
+      <div class="demo-url">localhost:8000</div>
+    </div>
+    <div class="demo-body">
+      <div class="demo-drop">
+        <span class="icon">🎥</span>
+        Drop your video or image here<br/>
+        <small>MP4, MOV, AVI, JPG, PNG, WEBP</small>
+      </div>
+      <div class="demo-verdict">
+        <div class="verdict-icon">🚨</div>
+        <div>
+          <div class="verdict-label">DEEPFAKE DETECTED</div>
+          <div class="verdict-conf">87.3% confidence · 16 frames analyzed · 14 faces detected</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STATS -->
+<div class="stats" style="margin: 0 2rem 5rem; max-width:900px; margin-left:auto; margin-right:auto;">
+  <div class="stat">
+    <div class="stat-num">96.6%</div>
+    <div class="stat-label">AUROC on Celeb-DF-v2</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">87.2%</div>
+    <div class="stat-label">AUROC on DFDC</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">91.5%</div>
+    <div class="stat-label">AUROC on FFIW</div>
+  </div>
+  <div class="stat">
+    <div class="stat-num">0</div>
+    <div class="stat-label">API Keys Required</div>
+  </div>
+</div>
+
+<!-- FEATURES -->
+<section id="features">
+  <div class="section-label">Features</div>
+  <div class="section-title">Everything you need to catch fakes</div>
+  <div class="section-sub">Built for reliability. No black boxes, no subscriptions, no cloud dependency.</div>
+  <div class="grid-3">
+    <div class="card">
+      <div class="card-icon">🎥</div>
+      <h3>Video &amp; Image Analysis</h3>
+      <p>Supports MP4, MOV, AVI, MKV, JPG, PNG, WEBP. Drag-and-drop or click to upload.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">🔍</div>
+      <h3>Face-Aware Detection</h3>
+      <p>YuNet ONNX face detection zooms in on facial regions for more accurate classification.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">📊</div>
+      <h3>Frame Timeline</h3>
+      <p>See per-frame confidence scores on a visual timeline to understand exactly which frames triggered the verdict.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">⚡</div>
+      <h3>Fast &amp; Lightweight</h3>
+      <p>CPU-based inference on 16 sampled frames. Results in seconds, no GPU required.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">🔒</div>
+      <h3>Fully Private</h3>
+      <p>Everything runs locally. Your files never leave your machine. Zero telemetry.</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">🐳</div>
+      <h3>Docker Ready</h3>
+      <p>One command to build and run anywhere — laptop, server, or cloud VM.</p>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section id="how-it-works">
+  <div class="section-label">How It Works</div>
+  <div class="section-title">Simple, Transparent Pipeline</div>
+  <div class="section-sub">No black boxes. Here's exactly what happens to your file.</div>
+  <div class="pipeline">
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">📁</div>
+      <div class="pipeline-label">Upload</div>
+      <div class="pipeline-sub">Video or Image</div>
+    </div>
+    <div class="pipeline-arrow">→</div>
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">🎞</div>
+      <div class="pipeline-label">Frame Sample</div>
+      <div class="pipeline-sub">16 frames via OpenCV</div>
+    </div>
+    <div class="pipeline-arrow">→</div>
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">👤</div>
+      <div class="pipeline-label">Face Detect</div>
+      <div class="pipeline-sub">YuNet ONNX 233KB</div>
+    </div>
+    <div class="pipeline-arrow">→</div>
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">🤖</div>
+      <div class="pipeline-label">CLIP ViT-L/14</div>
+      <div class="pipeline-sub">607MB TorchScript</div>
+    </div>
+    <div class="pipeline-arrow">→</div>
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">📊</div>
+      <div class="pipeline-label">Aggregate</div>
+      <div class="pipeline-sub">70% mean + 30% top-Q</div>
+    </div>
+    <div class="pipeline-arrow">→</div>
+    <div class="pipeline-step">
+      <div class="pipeline-bubble">✅</div>
+      <div class="pipeline-label">Verdict</div>
+      <div class="pipeline-sub">REAL or DEEPFAKE</div>
+    </div>
+  </div>
+</section>
+
+<!-- QUICKSTART -->
+<section id="quickstart">
+  <div class="section-label">Quick Start</div>
+  <div class="section-title">Up and running in 4 steps</div>
+  <div class="section-sub">No sign-up. No API keys. Models auto-download from HuggingFace on first run (~700 MB, one-time).</div>
+
+  <div class="code-block">
+    <div class="code-header"><span>bash</span></div>
+    <pre><span class="comment"># 1. Clone</span>
+<span class="cmd">git clone</span> https://github.com/dipankarmehata/deepfake-detector.git
+<span class="cmd">cd</span> deepfake-detector
+
+<span class="comment"># 2. Install (Python 3.10+)</span>
+<span class="cmd">python -m venv</span> venv
+<span class="cmd">source</span> venv/bin/activate
+<span class="cmd">pip install</span> -r requirements.txt
+
+<span class="comment"># 3. Start server (models download automatically on first run)</span>
+<span class="cmd">uvicorn</span> app:app --host 0.0.0.0 --port 8000
+
+<span class="comment"># 4. Open browser</span>
+<span class="success">✓</span> http://localhost:8000</pre>
+  </div>
+
+  <br />
+
+  <div class="code-block">
+    <div class="code-header"><span>docker</span></div>
+    <pre><span class="cmd">docker build</span> -t deepfake-detector .
+<span class="cmd">docker run</span> -p 8000:7860 deepfake-detector
+<span class="success">✓</span> http://localhost:8000</pre>
+  </div>
+</section>
+
+<!-- PERFORMANCE -->
+<section id="performance">
+  <div class="section-label">Performance</div>
+  <div class="section-title">Benchmark Results</div>
+  <div class="section-sub">Evaluated on standard deepfake detection benchmarks.</div>
+  <div class="card" style="padding:0; overflow:hidden;">
+    <table>
+      <thead>
+        <tr>
+          <th>Dataset</th>
+          <th>Type</th>
+          <th>AUROC</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Celeb-DF-v2</td>
+          <td><span style="color:var(--muted)">Celebrity face swaps</span></td>
+          <td class="auroc">96.62%</td>
+        </tr>
+        <tr>
+          <td>DFDC</td>
+          <td><span style="color:var(--muted)">DeepFake Detection Challenge</span></td>
+          <td class="auroc">87.15%</td>
+        </tr>
+        <tr>
+          <td>FFIW</td>
+          <td><span style="color:var(--muted)">Face Forgery in the Wild</span></td>
+          <td class="auroc">91.52%</td>
+        </tr>
+        <tr>
+          <td>FaceForensics++</td>
+          <td><span style="color:var(--muted)">Training dataset (held-out)</span></td>
+          <td class="auroc">~99%</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="text-align:center; margin-top:1rem; font-size:.82rem; color:var(--muted);">
+    Model: <a href="https://huggingface.co/yermandy/deepfake-detection" target="_blank" style="color:var(--accent);">yermandy/deepfake-detection</a> (MIT License)
+  </p>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <p>
+    Built with ❤️ using <a href="https://huggingface.co/yermandy/deepfake-detection" target="_blank">CLIP ViT-L/14</a>,
+    <a href="https://github.com/opencv/opencv_zoo" target="_blank">OpenCV YuNet</a>, and
+    <a href="https://fastapi.tiangolo.com" target="_blank">FastAPI</a>.
+  </p>
+  <p style="margin-top:.5rem;">
+    <a href="https://github.com/dipankarmehata/deepfake-detector" target="_blank">GitHub</a> ·
+    <a href="https://github.com/dipankarmehata/deepfake-detector/blob/main/LICENSE" target="_blank">MIT License</a>
+  </p>
+</footer>
+
+</body>
+</html>
