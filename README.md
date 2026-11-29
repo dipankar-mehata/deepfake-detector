@@ -29,7 +29,7 @@
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/dipankarmehata/deepfake-detector.git
+git clone https://github.com/dipankar-mehata/deepfake-detector.git
 cd deepfake-detector
 
 # 2. Create virtualenv & install
