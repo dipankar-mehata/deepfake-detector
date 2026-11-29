@@ -161,8 +161,8 @@ _WEIGHTS = {
     "ateeqq": 0.30,
 }
 
-# Decision threshold (lower = more sensitive to fakes)
-_THRESHOLD = 0.40
+# Decision threshold (standard calibrated 0.50)
+_THRESHOLD = 0.50
 
 
 class DeepFakeVideoDetector:
@@ -302,19 +302,16 @@ class DeepFakeVideoDetector:
         w_scores   = self._wvolf_model.score_batch(pil_images)  # Face-swap specialist
         at_scores  = self._ateeqq_model.score_batch(pil_images) # AI vs human
 
-        # Per-frame ensemble score
-        wCF = _WEIGHTS["community_forensics"]
-        wW  = _WEIGHTS["wvolf"]
-        wAT = _WEIGHTS["ateeqq"]
-
+        # Per-frame ensemble score:
+        # Use CommunityForensics + Ateeqq for general AI/morph detection;
+        # include Wvolf (face-swap specialist) only when a face is detected.
         ensemble_scores: List[float] = []
-        for cf, w, at in zip(cf_scores, w_scores, at_scores):
-            base = wCF * cf + wW * w + wAT * at
-            # Amplify if any single model is very confident
-            max_single = max(cf, w, at)
-            if max_single >= 0.80:
-                base = max(base, max_single * 0.85)
-            ensemble_scores.append(float(np.clip(base, 0.0, 1.0)))
+        for cf, w, at, has_face in zip(cf_scores, w_scores, at_scores, face_flags):
+            if has_face:
+                score = 0.45 * cf + 0.35 * at + 0.20 * w
+            else:
+                score = 0.55 * cf + 0.45 * at
+            ensemble_scores.append(float(np.clip(score, 0.0, 1.0)))
 
         mean_score = float(np.mean(ensemble_scores))
         peak_score = float(np.max(ensemble_scores))
