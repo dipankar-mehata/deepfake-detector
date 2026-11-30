@@ -23,10 +23,23 @@ Ensemble: weighted average of the three fake-probabilities.
   • Threshold 0.40 — errs on the side of caution.
 """
 
+import ctypes
 import os
 import warnings
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+
+_CPP_LIB = None
+_SO_PATH = Path(__file__).resolve().parent / "libfastprep.so"
+if _SO_PATH.exists():
+    try:
+        _CPP_LIB = ctypes.CDLL(str(_SO_PATH))
+        _CPP_LIB.compute_frame_score.argtypes = [ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_int]
+        _CPP_LIB.compute_frame_score.restype = ctypes.c_double
+        _CPP_LIB.aggregate_temporal_scores.argtypes = [ctypes.POINTER(ctypes.c_double), ctypes.c_int]
+        _CPP_LIB.aggregate_temporal_scores.restype = ctypes.c_double
+    except Exception:
+        _CPP_LIB = None
 
 import cv2
 import numpy as np
@@ -307,7 +320,9 @@ class DeepFakeVideoDetector:
         # include Wvolf (face-swap specialist) only when a face is detected.
         ensemble_scores: List[float] = []
         for cf, w, at, has_face in zip(cf_scores, w_scores, at_scores, face_flags):
-            if has_face:
+            if _CPP_LIB is not None:
+                score = _CPP_LIB.compute_frame_score(float(cf), float(w), float(at), int(has_face))
+            elif has_face:
                 score = 0.45 * cf + 0.35 * at + 0.20 * w
             else:
                 score = 0.55 * cf + 0.45 * at
@@ -318,8 +333,12 @@ class DeepFakeVideoDetector:
         top_k = max(1, n // 4)
         top_q  = float(np.mean(sorted(ensemble_scores, reverse=True)[:top_k]))
 
-        # Final combined score: mean + boost from suspicious peak frames
-        final_score = float(np.clip(0.65 * mean_score + 0.35 * top_q, 0.0, 1.0))
+        # Final combined score: mean + boost from suspicious peak frames (C++ accelerated)
+        if _CPP_LIB is not None:
+            arr_type = ctypes.c_double * len(ensemble_scores)
+            final_score = float(_CPP_LIB.aggregate_temporal_scores(arr_type(*ensemble_scores), len(ensemble_scores)))
+        else:
+            final_score = float(np.clip(0.65 * mean_score + 0.35 * top_q, 0.0, 1.0))
 
         is_fake = final_score >= _THRESHOLD
         verdict = "DEEPFAKE" if is_fake else "REAL"
